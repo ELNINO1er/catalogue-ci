@@ -21,10 +21,10 @@ function nextNumber(products, baseName) {
 }
 
 // Ajout par lot : plusieurs photos, un seul prix. Chaque photo devient un article.
-export default function BulkAddModal({ businessId, products, categories, onClose, onCreated }) {
-  const [price, setPrice] = useState("");
-  const [baseName, setBaseName] = useState("");
-  const [category, setCategory] = useState("");
+export default function BulkAddModal({ businessId, products, categories, initial = {}, onClose, onCreated }) {
+  const [price, setPrice] = useState(initial.price || "");
+  const [baseName, setBaseName] = useState(initial.name || "");
+  const [category, setCategory] = useState(initial.category || "");
   const [items, setItems] = useState([]); // { id, file, preview, status, imageUrl, error }
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -33,7 +33,11 @@ export default function BulkAddModal({ businessId, products, categories, onClose
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
-  useEffect(() => () => itemsRef.current.forEach((item) => URL.revokeObjectURL(item.preview)), []);
+  // Photos deja choisies dans le formulaire simple ; les apercus sont liberes a la fermeture.
+  useEffect(() => {
+    if (initial.files) addFiles(initial.files);
+    return () => itemsRef.current.forEach((item) => URL.revokeObjectURL(item.preview));
+  }, []);
 
   const remaining = items.filter((item) => item.status !== "done");
   const failed = items.filter((item) => item.status === "error");
@@ -43,7 +47,7 @@ export default function BulkAddModal({ businessId, products, categories, onClose
     const added = [...fileList]
       .filter((file) => file.type.startsWith("image/"))
       .map((file) => ({ id: nextId.current++, file, preview: URL.createObjectURL(file), status: "waiting" }));
-    setItems((current) => [...current, ...added]);
+    setItems((current) => (fileList === initial.files ? added : [...current, ...added]));
     setPublished(0);
     setError("");
   }
