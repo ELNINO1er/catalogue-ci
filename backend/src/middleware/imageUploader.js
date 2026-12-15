@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const multer = require("multer");
+const { UPLOADS_DIR } = require("../config/uploads");
 
 // Extension deduite du type MIME verifie, jamais du nom d'origine : un fichier
 // "page.html" envoye comme image ne peut pas etre servi comme une page web.
@@ -15,7 +16,7 @@ const EXTENSIONS = {
 const MAX_SIZE = 3 * 1024 * 1024;
 
 function makeImageUploader(subfolder) {
-  const uploadRoot = path.join(__dirname, "../../uploads", subfolder);
+  const uploadRoot = path.join(UPLOADS_DIR, subfolder);
   fs.mkdirSync(uploadRoot, { recursive: true });
 
   const storage = multer.diskStorage({

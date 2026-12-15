@@ -2,6 +2,7 @@
 // ce qui permet aux tests de charger exactement la meme application.
 const express = require("express");
 const cors = require("cors");
+const { UPLOADS_DIR } = require("./config/uploads");
 const helmet = require("helmet");
 const path = require("path");
 const errorHandler = require("./middleware/errorHandler");
@@ -85,7 +86,7 @@ app.use(express.json({ limit: "100kb" }));
 app.use("/uploads", (req, res, next) => {
   if (!/\.(jpe?g|png|webp|gif)$/i.test(req.path)) return res.status(404).end();
   next();
-}, express.static(path.join(__dirname, "../uploads"), { dotfiles: "deny", index: false }));
+}, express.static(UPLOADS_DIR, { dotfiles: "deny", index: false }));
 
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 
