@@ -58,8 +58,8 @@ function validateValueForField(field, value) {
 
 function orderIncludes() {
   return [
-    { model: Product, as: "product", attributes: ["id", "name", "price"] },
-    { model: OrderItem, as: "items" },
+    { model: Product, as: "product", attributes: ["id", "name", "price", "image_url"] },
+    { model: OrderItem, as: "items", include: [{ model: Product, as: "product", attributes: ["image_url"] }] },
     {
       model: OrderFieldValue,
       as: "fieldValues",
@@ -234,6 +234,7 @@ exports.createPublic = async (req, res, next) => {
           product_name: line.product.name,
           unit_price: line.product.price,
           quantity: line.quantity,
+          image_url: line.product.image_url,
         }, { transaction });
 
         for (const field of line.fields) {

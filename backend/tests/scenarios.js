@@ -274,6 +274,14 @@ async function dropDatabase() {
   check("panier : article epuise refuse", soldOut.status === 400, soldOut);
   const listed = (await call("GET", `/api/businesses/${bid1}/orders`, null, m1.token)).data.data;
   check("liste marchand : lignes presentes, anciennes commandes comprises", listed.every((o) => o.items?.length) && listed.find((o) => o.id === cart.data.order.id)?.items.length === 3, listed);
+  // Photo de l'article : copiee a la commande, elle ne change pas si le produit change.
+  await pa.update({ image_url: "/uploads/products/avant.webp" });
+  const withPhoto = await buy([{ product_id: pa.id, field_values: { [size.id]: "S" } }]);
+  await pa.update({ image_url: "/uploads/products/apres.webp" });
+  const after = (await call("GET", `/api/businesses/${bid1}/orders`, null, m1.token)).data.data;
+  const imagesOf = (id) => after.find((o) => o.id === id)?.items.map((item) => item.image_url) || [];
+  check("photo gardee dans la commande meme si le produit change", withPhoto.data.order?.items[0].image_url === "/uploads/products/avant.webp" && imagesOf(withPhoto.data.order.id)[0] === "/uploads/products/avant.webp", withPhoto.data);
+  check("commande sans photo enregistree : photo du produit reprise", imagesOf(cart.data.order.id)[0] === "/uploads/products/apres.webp", imagesOf(cart.data.order.id));
   const dash = (await call("GET", "/api/merchant/dashboard", null, m1.token)).data;
   check("classement : le 2e article du panier compte", dash.stats?.top_products?.some((t) => t.product_id === pb.id), dash.stats?.top_products);
   const trackStatuses = [];

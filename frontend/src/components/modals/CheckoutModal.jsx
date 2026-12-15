@@ -7,6 +7,7 @@ import { buildOrderWhatsAppMessage, safeHref, trackWhatsAppClick } from "../../u
 import { navigate } from "../../utils/navigation";
 import Dropdown from "../ui/Dropdown";
 import OrderLines from "../common/OrderLines";
+import OrderPhotoButton from "../common/OrderPhotoButton";
 import { mediaUrl } from "../../utils/media";
 
 const statusLabels = {
@@ -517,6 +518,7 @@ export default function CheckoutModal({ business, lines, onChangeLines, onAddVar
             ) : null}
 
             <div className="space-y-2 pt-2">
+              {settings.is_whatsapp_enabled !== false ? <OrderPhotoButton business={business} order={createdOrder} /> : null}
               {settings.is_whatsapp_enabled !== false ? (
                 <a href={whatsappLink} target="_blank" rel="noreferrer" onClick={() => trackWhatsAppClick({ businessId: business.id, productId: createdOrder.items?.[0]?.product_id })}>
                   <Button className="w-full">

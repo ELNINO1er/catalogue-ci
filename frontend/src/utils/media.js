@@ -1,5 +1,11 @@
 import { resolveApiBaseUrl } from "../services/api";
 
+// Adresse complete d'une image, pour l'envoyer dans un message (WhatsApp).
+export function absoluteMediaUrl(path) {
+  const url = mediaUrl(path);
+  return url ? new URL(url, window.location.origin).href : "";
+}
+
 export function mediaUrl(path) {
   if (!path) return "";
   if (/^https?:\/\//i.test(path)) return path;

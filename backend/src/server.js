@@ -28,6 +28,7 @@ const PORT = process.env.PORT || 4000;
 
 // Colonnes ajoutees apres la creation initiale des tables (sync() ne modifie pas une table existante).
 const EXTRA_COLUMNS = {
+  order_items: [{ name: "image_url", sql: "VARCHAR(500) NULL AFTER `quantity`" }],
   businesses: [
     { name: "banner_url", sql: "VARCHAR(500) NULL AFTER `logo_url`" },
     { name: "template_id", sql: "INT NULL AFTER `category_id`" },

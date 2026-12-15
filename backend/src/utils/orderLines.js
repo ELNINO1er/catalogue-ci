@@ -12,6 +12,8 @@ function orderLines(order) {
         unit_price: Number(item.unit_price),
         quantity: item.quantity,
         line_total: Number(item.unit_price) * item.quantity,
+        // Photo copiee a la commande ; a defaut (commandes plus anciennes), celle du produit.
+        image_url: item.image_url || item.product?.image_url || null,
       }));
   }
   return [
@@ -23,6 +25,7 @@ function orderLines(order) {
       unit_price: Number(order.total_amount || 0),
       quantity: 1,
       line_total: Number(order.total_amount || 0),
+      image_url: order.product?.image_url || null,
     },
   ];
 }

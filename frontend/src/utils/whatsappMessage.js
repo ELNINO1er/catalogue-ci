@@ -1,3 +1,4 @@
+import { absoluteMediaUrl } from "./media";
 import { fmt } from "./formatters";
 import { resolveApiBaseUrl } from "../services/api";
 
@@ -50,6 +51,8 @@ export function buildOrderWhatsAppMessage({ business, order }) {
   for (const item of order.items || []) {
     lines.push(`- ${item.quantity} x ${item.name} : ${fmt(item.line_total)} FCFA`);
     for (const value of item.fieldValues || []) lines.push(`   ${value.field?.label || "Champ"} : ${value.value}`);
+    const photo = absoluteMediaUrl(item.image_url);
+    if (photo) lines.push(`   Photo : ${photo}`);
   }
   lines.push(`Total : ${fmt(order.total_amount)} FCFA`, `Nom : ${order.customer_name}`, `Telephone : ${order.customer_phone}`);
   if (order.customer_location) lines.push(`Lieu : ${order.customer_location}`);
