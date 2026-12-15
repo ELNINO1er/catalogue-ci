@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Edit3, ImageIcon, Package, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
+import { ChevronDown, Edit3, ImageIcon, Images, Package, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
 import Button from "../../components/ui/Button";
 import EmptyState from "../../components/ui/EmptyState";
 import Input, { Textarea } from "../../components/ui/Input";
 import CustomFieldsEditor from "../../components/common/CustomFieldsEditor";
 import FormModal from "../../components/modals/FormModal";
+import BulkAddModal from "../../components/modals/BulkAddModal";
 import ConfirmModal from "../../components/modals/ConfirmModal";
 import {
   CardGrid, FilterTabs, IconButton, ListSkeleton, PageHeader, SearchField, StatusPill, SummaryStrip, Toolbar,
 } from "../../components/ui/PageKit";
 import { me } from "../../services/authService";
 import { createProduct, deleteProduct, listProductsByBusiness, updateProduct, uploadProductImage } from "../../services/productService";
+import { compressImage } from "../../utils/compressImage";
 import { fmt } from "../../utils/formatters";
 import { mediaUrl } from "../../utils/media";
 
@@ -86,6 +88,7 @@ export default function ProductsPage({ user }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [editing, setEditing] = useState(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   useEffect(() => {
     me().then(setProfile).catch(() => {});
@@ -138,7 +141,7 @@ export default function ProductsPage({ user }) {
     if (!form.name || form.price === "" || !businessId) return;
     try {
       // Nouvelle image envoyee seulement si le commercant en a choisi une.
-      const uploadedUrl = form.image_file ? await uploadProductImage(businessId, form.image_file) : null;
+      const uploadedUrl = form.image_file ? await uploadProductImage(businessId, await compressImage(form.image_file)) : null;
       const payload = {
         name: form.name,
         price: Number(form.price),
@@ -183,7 +186,12 @@ export default function ProductsPage({ user }) {
       <PageHeader
         title="Produits et services"
         description="Ajoutez vos produits ou services, puis configurez les informations a demander au client."
-        actions={<Button onClick={openCreate}><Plus size={16} /> Nouveau produit</Button>}
+        actions={(
+          <div className="flex flex-wrap gap-2">
+            <Button tone="secondary" onClick={() => setBulkOpen(true)}><Images size={16} /> Ajouter plusieurs</Button>
+            <Button onClick={openCreate}><Plus size={16} /> Nouveau produit</Button>
+          </div>
+        )}
       />
 
       <SummaryStrip
@@ -265,6 +273,16 @@ export default function ProductsPage({ user }) {
             </div>
           </form>
         </FormModal>
+      ) : null}
+
+      {bulkOpen ? (
+        <BulkAddModal
+          businessId={businessId}
+          products={products}
+          categories={categories}
+          onClose={() => setBulkOpen(false)}
+          onCreated={loadProducts}
+        />
       ) : null}
 
       {deleteConfirm ? (
