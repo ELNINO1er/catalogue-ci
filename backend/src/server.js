@@ -55,7 +55,11 @@ const EXTRA_COLUMNS = {
     { name: "is_wave_checkout_enabled", sql: "TINYINT(1) NOT NULL DEFAULT 0 AFTER `payment_mode`" },
     { name: "is_cod_enabled", sql: "TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_wave_enabled`" },
   ],
+  order_field_values: [
+    { name: "order_item_id", sql: "INT NULL AFTER `order_id`" },
+  ],
   orders: [
+    { name: "customer_location", sql: "VARCHAR(200) NULL AFTER `customer_email`" },
     { name: "wave_checkout_session_id", sql: "VARCHAR(120) NULL AFTER `payment_method`" },
     { name: "wave_launch_url", sql: "VARCHAR(500) NULL AFTER `wave_checkout_session_id`" },
     { name: "wave_transaction_id", sql: "VARCHAR(120) NULL AFTER `wave_launch_url`" },

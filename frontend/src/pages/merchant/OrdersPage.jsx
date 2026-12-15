@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock, CreditCard, MessageCircle, ShoppingBag, Truck, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, CreditCard, MapPin, MessageCircle, ShoppingBag, Truck, XCircle } from "lucide-react";
 import Button from "../../components/ui/Button";
 import EmptyState from "../../components/ui/EmptyState";
 import ConfirmModal from "../../components/modals/ConfirmModal";
@@ -9,7 +9,8 @@ import {
 import { me } from "../../services/authService";
 import { listOrdersByBusiness, updateOrderStatus } from "../../services/orderService";
 import { listBusinesses } from "../../services/businessService";
-import { fmt } from "../../utils/formatters";
+import OrderLines from "../../components/common/OrderLines";
+import { fmt, orderTitle } from "../../utils/formatters";
 import { buildCustomerWhatsAppLink } from "../../utils/whatsappMessage";
 import Dropdown from "../../components/ui/Dropdown";
 
@@ -178,7 +179,7 @@ export default function OrdersPage({ user }) {
     return orders.filter((order) => {
       if (group !== "all" && !GROUPS[group].includes(order.status)) return false;
       if (!q) return true;
-      return `${order.id} ${order.customer_name || ""} ${order.customer_phone || ""} ${order.product?.name || ""}`.toLowerCase().includes(q);
+      return `${order.id} ${order.customer_name || ""} ${order.customer_phone || ""} ${order.customer_location || ""} ${orderTitle(order)}`.toLowerCase().includes(q);
     });
   }, [orders, group, query]);
 
@@ -274,21 +275,14 @@ export default function OrdersPage({ user }) {
               </div>
 
               <div className="mt-4 rounded-xl bg-surface p-3 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="min-w-0 truncate font-medium text-ink-800">{order.product?.name || "Produit"}</span>
-                  <span className="shrink-0 text-ink-600">{fmt(order.product?.price ?? order.total_amount)} FCFA</span>
-                </div>
-                {order.fieldValues?.length ? (
-                  <dl className="mt-2 space-y-1 border-t border-surface-border pt-2 text-xs">
-                    {order.fieldValues.map((item) => (
-                      <div key={item.id} className="flex justify-between gap-3">
-                        <dt className="text-ink-500">{item.field?.label}</dt>
-                        <dd className="min-w-0 truncate text-right font-medium text-ink-800">{item.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                ) : null}
+                <OrderLines items={order.items} />
               </div>
+              {order.customer_location ? (
+                <p className="mt-2 flex items-start gap-1.5 text-sm text-ink-700">
+                  <MapPin size={15} className="mt-0.5 shrink-0 text-ink-400" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{order.customer_location}</span>
+                </p>
+              ) : null}
 
               <div className="mt-3 flex items-center justify-between text-sm">
                 <span className="text-ink-500">
@@ -311,7 +305,7 @@ export default function OrdersPage({ user }) {
                     nextStatus: "PAID",
                     paymentStatus: "PAID",
                     title: "Confirmer le paiement",
-                    message: `Confirmez-vous avoir recu le paiement de ${fmt(order.total_amount)} FCFA de ${order.customer_name} pour "${order.product?.name}" ? Cette action marquera la commande comme payee.`,
+                    message: `Confirmez-vous avoir recu le paiement de ${fmt(order.total_amount)} FCFA de ${order.customer_name} pour "${orderTitle(order)}" ? Cette action marquera la commande comme payee.`,
                     tone: "success",
                     confirmLabel: "Oui, paiement recu",
                   })}>

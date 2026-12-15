@@ -228,7 +228,7 @@ exports.publicCatalogue = async (req, res, next) => {
           as: "products",
           where: { is_active: true },
           required: false,
-          attributes: ["id", "name", "image_url", "price", "description", "is_available"],
+          attributes: ["id", "name", "image_url", "price", "description", "category", "is_available", "created_at"],
           include: [
             {
               model: CustomField,

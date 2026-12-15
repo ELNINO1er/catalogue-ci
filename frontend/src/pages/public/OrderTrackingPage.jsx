@@ -6,6 +6,7 @@ import Badge from "../../components/ui/Badge";
 import LoadingSpinner from "../../components/ui/LoadingSpinner";
 import { trackPublicOrder } from "../../services/orderService";
 import { fmt } from "../../utils/formatters";
+import OrderLines from "../../components/common/OrderLines";
 
 const statusLabels = {
   PENDING: "Commande recue",
@@ -139,9 +140,15 @@ export default function OrderTrackingPage({ onBack }) {
                 </Badge>
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-y-3 text-sm">
-                <span className="font-medium text-gray-500">Produit</span>
-                <span className="text-right font-semibold text-ink-700">{order.product?.name}</span>
+              <OrderLines items={order.items} className="mt-5 border-b border-surface-border pb-3 text-sm" />
+
+              <div className="mt-4 grid grid-cols-2 gap-y-3 text-sm">
+                {order.customer_location ? (
+                  <>
+                    <span className="font-medium text-gray-500">Lieu</span>
+                    <span className="break-words text-right font-semibold text-ink-700">{order.customer_location}</span>
+                  </>
+                ) : null}
                 <span className="font-medium text-gray-500">Montant</span>
                 <span className="text-right text-lg font-bold text-brand-500">{fmt(order.total_amount)} FCFA</span>
                 <span className="font-medium text-gray-500">Paiement</span>

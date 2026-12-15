@@ -8,6 +8,7 @@ const BusinessPaymentMethod = require("./BusinessPaymentMethod");
 const OrderTracking = require("./OrderTracking");
 const CustomField = require("./CustomField");
 const Order = require("./Order");
+const OrderItem = require("./OrderItem");
 const OrderFieldValue = require("./OrderFieldValue");
 const MerchantPaymentSettings = require("./MerchantPaymentSettings");
 const Plan = require("./Plan");
@@ -58,6 +59,10 @@ Order.belongsTo(Business, { foreignKey: "business_id", as: "business" });
 Product.hasMany(Order, { foreignKey: "product_id", as: "orders" });
 Order.belongsTo(Product, { foreignKey: "product_id", as: "product" });
 
+Order.hasMany(OrderItem, { foreignKey: "order_id", as: "items", onDelete: "CASCADE" });
+OrderItem.belongsTo(Order, { foreignKey: "order_id", as: "order" });
+OrderItem.belongsTo(Product, { foreignKey: "product_id", as: "product", onDelete: "SET NULL" });
+
 Order.hasMany(OrderFieldValue, { foreignKey: "order_id", as: "fieldValues", onDelete: "CASCADE" });
 OrderFieldValue.belongsTo(Order, { foreignKey: "order_id", as: "order" });
 CustomField.hasMany(OrderFieldValue, { foreignKey: "field_id", as: "orderValues" });
@@ -104,6 +109,7 @@ module.exports = {
   OrderTracking,
   CustomField,
   Order,
+  OrderItem,
   OrderFieldValue,
   MerchantPaymentSettings,
   Plan,

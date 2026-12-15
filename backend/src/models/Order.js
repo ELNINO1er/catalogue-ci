@@ -9,6 +9,7 @@ const Order = sequelize.define(
     customer_name: { type: DataTypes.STRING(150), allowNull: false },
     customer_phone: { type: DataTypes.STRING(30), allowNull: false },
     customer_email: { type: DataTypes.STRING(180), allowNull: true },
+    customer_location: { type: DataTypes.STRING(200), allowNull: true },
     total_amount: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 },
     status: {
       type: DataTypes.ENUM(

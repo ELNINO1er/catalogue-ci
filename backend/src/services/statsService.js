@@ -1,5 +1,6 @@
 const { Op } = require("sequelize");
-const { Order, Product, Business, Category } = require("../models");
+const { Order, OrderItem, Product, Business, Category } = require("../models");
+const { orderLines, rankProducts } = require("../utils/orderLines");
 
 // Statistiques des tableaux de bord (admin : toute la plateforme ; marchand : sa boutique).
 // L'agregation se fait en JS sur les commandes de la periode : simple, portable,
@@ -89,7 +90,10 @@ async function getDashboardTrends({ businessId, range: rangeKey = "7d", category
 
   const include = categoryBy === "business"
     ? [{ model: Business, as: "business", attributes: ["id", "name"], include: [{ model: Category, as: "category", attributes: ["name"] }] }]
-    : [{ model: Product, as: "product", attributes: ["id", "name", "category"] }];
+    : [
+        { model: Product, as: "product", attributes: ["id", "name", "category"] },
+        { model: OrderItem, as: "items", include: [{ model: Product, as: "product", attributes: ["category"] }] },
+      ];
 
   const [orders, previousOrders] = await Promise.all([
     Order.findAll({
@@ -116,10 +120,10 @@ async function getDashboardTrends({ businessId, range: rangeKey = "7d", category
   // Repartition par categorie (5 premieres + "Autres")
   const categoryCounts = new Map();
   for (const order of orders) {
-    const name = categoryBy === "business"
-      ? order.business?.category?.name || "Sans categorie"
-      : order.product?.category || "Sans categorie";
-    categoryCounts.set(name, (categoryCounts.get(name) || 0) + 1);
+    const names = categoryBy === "business"
+      ? [order.business?.category?.name || "Sans categorie"]
+      : new Set(orderLines(order).map((line) => line.category || "Sans categorie"));
+    for (const name of names) categoryCounts.set(name, (categoryCounts.get(name) || 0) + 1);
   }
   const sortedCategories = [...categoryCounts.entries()].sort((a, b) => b[1] - a[1]);
   const categories = sortedCategories.slice(0, 4).map(([name, count]) => ({ name, count }));
@@ -138,16 +142,21 @@ async function getDashboardTrends({ businessId, range: rangeKey = "7d", category
   const peakOrders = buckets.reduce((best, b) => (b.orders > (best?.orders ?? -1) ? b : best), null);
 
   // Classement : produits (marchand) ou boutiques (admin)
-  const rankMap = new Map();
-  for (const order of orders) {
-    const entity = categoryBy === "business" ? order.business : order.product;
-    if (!entity) continue;
-    const item = rankMap.get(entity.id) || { id: entity.id, name: entity.name, orders: 0, revenue: 0 };
-    item.orders += 1;
-    if (order.payment_status === "PAID") item.revenue += Number(order.total_amount || 0);
-    rankMap.set(entity.id, item);
+  let ranking;
+  if (categoryBy === "business") {
+    const rankMap = new Map();
+    for (const order of orders) {
+      const entity = order.business;
+      if (!entity) continue;
+      const item = rankMap.get(entity.id) || { id: entity.id, name: entity.name, orders: 0, revenue: 0 };
+      item.orders += 1;
+      if (order.payment_status === "PAID") item.revenue += Number(order.total_amount || 0);
+      rankMap.set(entity.id, item);
+    }
+    ranking = [...rankMap.values()].sort((a, b) => b.orders - a.orders || b.revenue - a.revenue).slice(0, 5);
+  } else {
+    ranking = rankProducts(orders, 5).map(({ id, name, orders: count, paid_revenue }) => ({ id, name, orders: count, revenue: paid_revenue }));
   }
-  const ranking = [...rankMap.values()].sort((a, b) => b.orders - a.orders || b.revenue - a.revenue).slice(0, 5);
 
   const current = summarize(orders);
   const previous = summarize(previousOrders);

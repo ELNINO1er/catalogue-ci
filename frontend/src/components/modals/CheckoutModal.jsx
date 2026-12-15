@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Clock, Copy, CreditCard, MessageCircle, Search, Truck } from "lucide-react";
+import { CheckCircle2, Clock, Copy, CreditCard, MessageCircle, Minus, Plus, Search, Trash2, Truck } from "lucide-react";
 import Button from "../ui/Button";
 import { createPublicOrder, createWaveCheckoutSession, markPaymentSent } from "../../services/orderService";
 import { fmt } from "../../utils/formatters";
 import { buildOrderWhatsAppMessage, safeHref, trackWhatsAppClick } from "../../utils/whatsappMessage";
 import { navigate } from "../../utils/navigation";
 import Dropdown from "../ui/Dropdown";
+import OrderLines from "../common/OrderLines";
+import { mediaUrl } from "../../utils/media";
 
 const statusLabels = {
   PENDING: "En attente",
@@ -104,9 +106,9 @@ function FieldInput({ field, value, onChange }) {
   );
 }
 
-export default function CheckoutModal({ business, product, slug, onClose }) {
-  const [customer, setCustomer] = useState({ name: "", phone: "", email: "" });
-  const [fieldValues, setFieldValues] = useState({});
+// Panier : "lines" = [{ key, product, quantity, fieldValues }], tenu par la page boutique.
+export default function CheckoutModal({ business, lines, onChangeLines, onAddVariant, slug, onClose, onOrdered }) {
+  const [customer, setCustomer] = useState({ name: "", phone: "", location: "" });
   const settings = business.paymentSettings || {};
   const defaultPaymentMethod = settings.is_wave_checkout_enabled
     ? "wave_checkout"
@@ -121,7 +123,10 @@ export default function CheckoutModal({ business, product, slug, onClose }) {
   const [loading, setLoading] = useState(false);
   const [waveError, setWaveError] = useState("");
   const [waveLoading, setWaveLoading] = useState(false);
-  const fields = product.customFields || [];
+
+  // Total affiche ; le serveur le recalcule avec les prix enregistres.
+  const total = lines.reduce((sum, line) => sum + Number(line.product.price) * line.quantity, 0);
+  const count = lines.reduce((sum, line) => sum + line.quantity, 0);
 
   useEffect(() => {
     function onKey(e) { if (e.key === "Escape") onClose(); }
@@ -129,16 +134,23 @@ export default function CheckoutModal({ business, product, slug, onClose }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  function updateField(fieldId, value) {
-    setFieldValues((current) => ({ ...current, [fieldId]: value }));
+  function updateLine(key, changes) {
+    onChangeLines(lines.map((line) => (line.key === key ? { ...line, ...changes } : line)));
+  }
+
+  function removeLine(key) {
+    const next = lines.filter((line) => line.key !== key);
+    onChangeLines(next);
+    if (!next.length) onClose();
   }
 
   function validateForm() {
     if (customer.name.trim().length < 2) return "Indiquez votre nom.";
     if (!/^[0-9+()\s.-]{8,30}$/.test(customer.phone.trim())) return "Numero de telephone invalide.";
-    if (customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim())) return "Email invalide.";
-    const missing = fields.find((field) => field.is_required && !String(fieldValues[field.id] || "").trim());
-    if (missing) return `${missing.label} est obligatoire.`;
+    for (const line of lines) {
+      const missing = (line.product.customFields || []).find((field) => field.is_required && !String(line.fieldValues[field.id] || "").trim());
+      if (missing) return lines.length > 1 ? `${line.product.name} : ${missing.label} est obligatoire.` : `${missing.label} est obligatoire.`;
+    }
     return "";
   }
 
@@ -170,14 +182,14 @@ export default function CheckoutModal({ business, product, slug, onClose }) {
     setError("");
     try {
       const data = await createPublicOrder(slug, {
-        product_id: product.id,
+        items: lines.map((line) => ({ product_id: line.product.id, quantity: line.quantity, field_values: line.fieldValues })),
         customer_name: customer.name.trim(),
         customer_phone: customer.phone.trim(),
-        customer_email: customer.email.trim() || null,
+        customer_location: customer.location.trim() || null,
         payment_method: paymentMethod,
-        field_values: fieldValues,
       });
       setCreatedOrder(data.order);
+      onOrdered();
       if (paymentMethod === "wave_checkout") await startWaveCheckout(data.order.id);
     } catch (err) {
       setError(err.response?.data?.message || "Creation de la commande impossible.");
@@ -228,13 +240,15 @@ export default function CheckoutModal({ business, product, slug, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-ink-950/60 p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={`Commander ${product.name}`} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white shadow-xl" onClick={(event) => event.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Votre commande" className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white shadow-xl" onClick={(event) => event.stopPropagation()}>
         <div className="border-b border-surface-border p-5">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-sm font-semibold text-emerald-700">Commande</p>
-              <h2 className="mt-1 text-xl font-bold text-ink-900">{product.name}</h2>
-              <p className="mt-1 font-bold text-emerald-700">{fmt(product.price)} FCFA</p>
+              <h2 className="mt-1 text-xl font-bold text-ink-900">
+                {createdOrder ? `Commande #${createdOrder.id}` : `${count} article${count > 1 ? "s" : ""}`}
+              </h2>
+              <p className="mt-1 font-bold text-emerald-700">{fmt(createdOrder ? createdOrder.total_amount : total)} FCFA</p>
             </div>
             <Button tone="ghost" onClick={onClose}>Fermer</Button>
           </div>
@@ -243,27 +257,62 @@ export default function CheckoutModal({ business, product, slug, onClose }) {
         {!createdOrder ? (
           <form onSubmit={submitOrder} className="space-y-5 p-5" noValidate>
             <section>
+              <h3 className="mb-3 font-bold text-ink-900">Articles</h3>
+              <ul className="space-y-3">
+                {lines.map((line) => {
+                  const fields = line.product.customFields || [];
+                  return (
+                    <li key={line.key} className="rounded-lg border border-surface-border p-3">
+                      <div className="flex items-start gap-3">
+                        {line.product.image_url ? <img src={mediaUrl(line.product.image_url)} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" /> : null}
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words font-semibold text-ink-900">{line.product.name}</p>
+                          <p className="text-sm text-ink-500">{fmt(line.product.price)} FCFA</p>
+                        </div>
+                        <button type="button" onClick={() => removeLine(line.key)} aria-label={`Retirer ${line.product.name}`} className="rounded-lg p-1.5 text-ink-400 hover:bg-rose-50 hover:text-rose-600">
+                          <Trash2 size={17} />
+                        </button>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-1">
+                          <button type="button" onClick={() => updateLine(line.key, { quantity: line.quantity - 1 })} disabled={line.quantity <= 1} aria-label={`Moins de ${line.product.name}`} className="grid h-9 w-9 place-items-center rounded-lg border border-ink-300 disabled:opacity-30">
+                            <Minus size={16} />
+                          </button>
+                          <span className="w-9 text-center font-bold" aria-label="Quantite">{line.quantity}</span>
+                          <button type="button" onClick={() => updateLine(line.key, { quantity: line.quantity + 1 })} disabled={line.quantity >= 99} aria-label={`Plus de ${line.product.name}`} className="grid h-9 w-9 place-items-center rounded-lg border border-ink-300 disabled:opacity-30">
+                            <Plus size={16} />
+                          </button>
+                        </div>
+                        <span className="font-bold text-ink-900">{fmt(Number(line.product.price) * line.quantity)} FCFA</span>
+                      </div>
+                      {fields.length ? (
+                        <div className="mt-3 grid gap-3 border-t border-surface-border pt-3">
+                          {fields.map((field) => (
+                            <label key={field.id} className="grid gap-1 text-sm font-semibold text-ink-700">
+                              <span>{field.label} {field.is_required ? <span className="text-rose-600">*</span> : null}</span>
+                              <FieldInput field={field} value={line.fieldValues[field.id] || ""} onChange={(value) => updateLine(line.key, { fieldValues: { ...line.fieldValues, [field.id]: value } })} />
+                            </label>
+                          ))}
+                          <button type="button" onClick={() => onAddVariant(line.product)} className="justify-self-start text-sm font-semibold text-brand-600 underline">
+                            Ajouter le meme article avec un autre choix
+                          </button>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              <button type="button" onClick={onClose} className="mt-3 text-sm font-semibold text-brand-600 underline">Ajouter d'autres articles</button>
+            </section>
+
+            <section>
               <h3 className="mb-3 font-bold text-ink-900">Client</h3>
               <div className="grid gap-3">
                 <input value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} placeholder="Nom" aria-label="Nom" autoComplete="name" required className="rounded-lg border border-ink-300 px-3 py-2" />
                 <input type="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} placeholder="Telephone (ex. 0700000000)" aria-label="Telephone" autoComplete="tel" required className="rounded-lg border border-ink-300 px-3 py-2" />
-                <input type="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} placeholder="Email optionnel" aria-label="Email (optionnel)" autoComplete="email" className="rounded-lg border border-ink-300 px-3 py-2" />
+                <input value={customer.location} onChange={(event) => setCustomer({ ...customer, location: event.target.value })} placeholder="Lieu (quartier, commune)" aria-label="Lieu" autoComplete="street-address" maxLength={200} className="rounded-lg border border-ink-300 px-3 py-2" />
               </div>
             </section>
-
-            {fields.length ? (
-              <section>
-                <h3 className="mb-3 font-bold text-ink-900">Details</h3>
-                <div className="grid gap-3">
-                  {fields.map((field) => (
-                    <label key={field.id} className="grid gap-1 text-sm font-semibold text-ink-700">
-                      {field.label} {field.is_required ? <span className="text-rose-600">*</span> : null}
-                      <FieldInput field={field} value={fieldValues[field.id] || ""} onChange={(value) => updateField(field.id, value)} />
-                    </label>
-                  ))}
-                </div>
-              </section>
-            ) : null}
 
             <section>
               <h3 className="mb-3 font-bold text-ink-900">Paiement</h3>
@@ -305,6 +354,11 @@ export default function CheckoutModal({ business, product, slug, onClose }) {
               <a href="/confidentialite" target="_blank" rel="noreferrer" className="font-semibold text-brand-600 underline">En savoir plus</a>
             </p>
 
+            <div className="flex items-center justify-between border-t border-surface-border pt-4">
+              <span className="font-bold text-ink-900">Total ({count} article{count > 1 ? "s" : ""})</span>
+              <span className="text-xl font-bold text-emerald-700">{fmt(total)} FCFA</span>
+            </div>
+
             <Button type="submit" className="w-full py-3" disabled={loading}>
               {loading ? "Envoi de la commande..." : "Creer la commande"}
             </Button>
@@ -322,9 +376,14 @@ export default function CheckoutModal({ business, product, slug, onClose }) {
             </div>
 
             <div className="rounded-lg border border-surface-border p-4 text-sm">
+              <OrderLines items={createdOrder.items} className="mb-3 border-b border-surface-border pb-3" />
               <div className="grid grid-cols-2 gap-y-2 text-ink-600">
-                <span className="font-semibold text-ink-800">Produit</span>
-                <span>{createdOrder.product?.name || product.name}</span>
+                {createdOrder.customer_location ? (
+                  <>
+                    <span className="font-semibold text-ink-800">Lieu</span>
+                    <span className="break-words">{createdOrder.customer_location}</span>
+                  </>
+                ) : null}
                 <span className="font-semibold text-ink-800">Montant</span>
                 <span className="font-bold text-emerald-700">{fmt(createdOrder.total_amount)} FCFA</span>
                 <span className="font-semibold text-ink-800">Methode</span>
@@ -459,7 +518,7 @@ export default function CheckoutModal({ business, product, slug, onClose }) {
 
             <div className="space-y-2 pt-2">
               {settings.is_whatsapp_enabled !== false ? (
-                <a href={whatsappLink} target="_blank" rel="noreferrer" onClick={() => trackWhatsAppClick({ businessId: business.id, productId: product.id })}>
+                <a href={whatsappLink} target="_blank" rel="noreferrer" onClick={() => trackWhatsAppClick({ businessId: business.id, productId: createdOrder.items?.[0]?.product_id })}>
                   <Button className="w-full">
                     <MessageCircle size={18} />
                     Contacter le commercant sur WhatsApp

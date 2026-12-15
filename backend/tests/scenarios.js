@@ -250,6 +250,32 @@ async function dropDatabase() {
   check("payment-sent mauvais telephone -> 404", sentBad.status === 404, sentBad);
   const sent = await call("POST", `/api/orders/${oid}/payment-sent`, { customer_phone: "0711111111", reference: "W-1" });
   check("payment-sent bon telephone OK", sent.status === 200 && sent.data.order.status === "AWAITING_VERIFICATION", sent);
+
+  // Panier : plusieurs articles, total calcule par le serveur, champs par ligne
+  const [pa, pb] = [await models.Product.create({ business_id: bid1, name: "Robe", price: 1500 }), await models.Product.create({ business_id: bid1, name: "Sac", price: 4000 })];
+  const size = await models.CustomField.create({ business_id: bid1, product_id: pa.id, label: "Taille", field_type: "text", is_required: true });
+  const buy = (items, extra = {}) => call("POST", `/api/public/catalogue/${slugBefore}/orders`, { items, customer_name: "Awa", customer_phone: "0711111111", payment_method: "wave", ...extra });
+  const cart = await buy([
+    { product_id: pa.id, quantity: 2, field_values: { [size.id]: "M" } },
+    { product_id: pa.id, quantity: 1, field_values: { [size.id]: "L" } },
+    { product_id: pb.id, quantity: 3 },
+  ], { customer_location: "Yopougon, Niangon", total_amount: 1 });
+  const lines = cart.data.order?.items || [];
+  check("panier : total = somme des lignes (le total envoye est ignore)", cart.status === 201 && Number(cart.data.order.total_amount) === 1500 * 3 + 4000 * 3, cart.data);
+  check("panier : champs rattaches a la bonne ligne", lines.length === 3 && lines[0].fieldValues[0]?.value === "M" && lines[1].fieldValues[0]?.value === "L" && lines[2].fieldValues.length === 0, lines);
+  check("panier : lieu enregistre", cart.data.order.customer_location === "Yopougon, Niangon", cart.data.order);
+  const noSize = await buy([{ product_id: pa.id }]);
+  check("panier : champ obligatoire manquant refuse", noSize.status === 400, noSize);
+  const badQty = await buy([{ product_id: pb.id, quantity: 0 }]);
+  const empty = await buy([]);
+  check("panier : quantite nulle et panier vide refuses", badQty.status === 400 && empty.status === 400, { badQty, empty });
+  await pb.update({ is_available: false });
+  const soldOut = await buy([{ product_id: pb.id }]);
+  check("panier : article epuise refuse", soldOut.status === 400, soldOut);
+  const listed = (await call("GET", `/api/businesses/${bid1}/orders`, null, m1.token)).data.data;
+  check("liste marchand : lignes presentes, anciennes commandes comprises", listed.every((o) => o.items?.length) && listed.find((o) => o.id === cart.data.order.id)?.items.length === 3, listed);
+  const dash = (await call("GET", "/api/merchant/dashboard", null, m1.token)).data;
+  check("classement : le 2e article du panier compte", dash.stats?.top_products?.some((t) => t.product_id === pb.id), dash.stats?.top_products);
   const trackStatuses = [];
   for (let i = 0; i < 22; i++) trackStatuses.push((await call("POST", "/api/public/orders/track", { order_id: oid, customer_phone: "07000000" + String(i).padStart(2, "0") })).status);
   check("suivi commande limite (429 apres 20 essais)", trackStatuses.includes(429), trackStatuses.slice(-4));

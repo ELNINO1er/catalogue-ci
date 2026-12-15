@@ -36,14 +36,14 @@ export function useBusinessFont(fontFamily) {
 }
 
 // "#F76707" + 0.2 -> "rgba(247, 103, 7, 0.2)" (couleur du commercant en transparence)
-function alpha(hex, a) {
+export function alpha(hex, a) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
   if (!m) return `rgba(247, 103, 7, ${a})`;
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-function themeOf(business) {
+export function themeOf(business) {
   const dark = business.theme_mode === "dark";
   const primary = business.primary_color || DEFAULT_PRIMARY;
   return {
@@ -60,7 +60,7 @@ function themeOf(business) {
 }
 
 /* ───── Carte produit ───── */
-function ProductCard({ product, theme, list, compact, index, onDetails, onOrder }) {
+function ProductCard({ product, theme, list, compact, index, quantity = 0, onDetails, onOrder }) {
   const unavailable = product.is_available === false;
   const delay = { animationDelay: `${Math.min(index, 8) * 60}ms` };
 
@@ -88,7 +88,7 @@ function ProductCard({ product, theme, list, compact, index, onDetails, onOrder 
           className="shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold text-white shadow-card transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-40"
           style={{ backgroundColor: theme.button }}
         >
-          {unavailable ? "Epuise" : "Commander"}
+          {unavailable ? "Epuise" : quantity ? `Ajoute (${quantity})` : "Ajouter"}
         </button>
       </article>
     );
@@ -128,7 +128,7 @@ function ProductCard({ product, theme, list, compact, index, onDetails, onOrder 
             className={`mt-2.5 flex w-full items-center justify-center gap-2 rounded-full font-semibold text-white transition hover:brightness-110 disabled:opacity-40 ${compact ? "py-2 text-xs" : "py-2.5 text-sm"}`}
             style={{ backgroundColor: theme.button }}
           >
-            <ShoppingBag size={compact ? 13 : 15} /> Commander
+            <ShoppingBag size={compact ? 13 : 15} /> {quantity ? `Ajoute (${quantity})` : "Ajouter"}
           </button>
         </div>
       </div>
@@ -183,7 +183,7 @@ export function ProductSheet({ business, product, onClose, onOrder, onWhatsApp }
               className="flex items-center justify-center gap-2 rounded-full py-3.5 font-semibold text-white shadow-card-hover transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-40"
               style={{ backgroundColor: theme.button }}
             >
-              <ShoppingBag size={18} /> Commander maintenant
+              <ShoppingBag size={18} /> Ajouter a ma commande
             </button>
             <a
               href={waLink(business.whatsapp_number, message)}
@@ -212,6 +212,8 @@ export default function Storefront({
   onDetails,
   onOrder,
   onWhatsApp,
+  cart,
+  onOpenCart,
 }) {
   const live = mode === "live";
   const compact = !live;
@@ -251,7 +253,7 @@ export default function Storefront({
 
   return (
     <div
-      className={`relative ${live ? "min-h-screen pb-16" : "pb-8"}`}
+      className={`relative ${live ? `min-h-screen ${cart?.count ? "pb-32" : "pb-16"}` : "pb-8"}`}
       style={{ backgroundColor: theme.page, color: theme.text, fontFamily: business.font_family ? `"${business.font_family}", Inter, sans-serif` : undefined }}
     >
       {/* ─── En-tete ─── */}
@@ -387,7 +389,7 @@ export default function Storefront({
         {products.length ? (
           <div className={`mt-4 grid gap-3 sm:gap-4 ${list ? (compact ? "grid-cols-1" : "md:grid-cols-2") : gridCols}`}>
             {products.map((p, i) => (
-              <ProductCard key={p.id || `p-${i}`} index={i} product={p} theme={theme} list={list} compact={compact} onDetails={details} onOrder={order} />
+              <ProductCard key={p.id || `p-${i}`} index={i} product={p} quantity={cart?.quantities[p.id]} theme={theme} list={list} compact={compact} onDetails={details} onOrder={order} />
             ))}
           </div>
         ) : (
@@ -437,6 +439,16 @@ export default function Storefront({
         ) : null}
       </footer>
 
+      {/* ─── Barre du panier ─── */}
+      {live && cart?.count ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 p-3">
+          <button type="button" onClick={onOpenCart} className="mx-auto flex w-full max-w-lg items-center justify-between gap-3 rounded-full px-5 py-4 font-semibold text-white shadow-modal transition hover:brightness-110" style={{ backgroundColor: theme.button }}>
+            <span className="flex items-center gap-2"><ShoppingBag size={19} /> Commander ({cart.count})</span>
+            <span>{fmt(cart.total)} FCFA</span>
+          </button>
+        </div>
+      ) : null}
+
       {/* ─── Bouton WhatsApp flottant ─── */}
       {live ? (
         <a
@@ -445,7 +457,7 @@ export default function Storefront({
           rel="noreferrer"
           onClick={() => onWhatsApp?.(null)}
           aria-label="Ecrire a la boutique sur WhatsApp"
-          className="fixed bottom-5 right-5 z-40 grid h-14 w-14 place-items-center rounded-full bg-whatsapp text-white shadow-[0_14px_30px_-8px_rgba(37,211,102,0.8)] transition hover:scale-110"
+          className={`fixed right-5 z-40 ${cart?.count ? "bottom-24" : "bottom-5"} grid h-14 w-14 place-items-center rounded-full bg-whatsapp text-white shadow-[0_14px_30px_-8px_rgba(37,211,102,0.8)] transition hover:scale-110`}
         >
           <span className="absolute inset-0 animate-ping rounded-full bg-whatsapp/40" />
           <MessageCircle size={26} className="relative" />

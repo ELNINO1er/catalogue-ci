@@ -2,7 +2,9 @@ const {
   Business,
   Product,
   CustomField,
+  sequelize,
   Order,
+  OrderItem,
   OrderFieldValue,
   OrderStatusHistory,
   MerchantPaymentSettings,
@@ -13,6 +15,10 @@ const { createCheckoutSession } = require("../services/waveService");
 const { isPositiveInteger, isValidEmail, isValidPhone, truncateText } = require("../utils/validators");
 const { logActivity } = require("../utils/activityLogger");
 const { checkOrderLimit, getBusinessSubscription } = require("../services/planService");
+const { serializeOrder } = require("../utils/orderLines");
+
+const MAX_LINES = 50;
+const MAX_QUANTITY = 99;
 
 const ORDER_STATUSES = new Set([
   "PENDING",
@@ -53,6 +59,7 @@ function validateValueForField(field, value) {
 function orderIncludes() {
   return [
     { model: Product, as: "product", attributes: ["id", "name", "price"] },
+    { model: OrderItem, as: "items" },
     {
       model: OrderFieldValue,
       as: "fieldValues",
@@ -67,7 +74,7 @@ function orderIncludes() {
   ];
 }
 
-async function recordStatusChange(order, { oldStatus, newStatus, oldPayment, newPayment, userId, actor, note }) {
+async function recordStatusChange(order, { oldStatus, newStatus, oldPayment, newPayment, userId, actor, note, transaction }) {
   return OrderStatusHistory.create({
     order_id: order.id,
     old_status: oldStatus || null,
@@ -77,16 +84,18 @@ async function recordStatusChange(order, { oldStatus, newStatus, oldPayment, new
     changed_by_user_id: userId || null,
     actor: actor || "system",
     note: note ? truncateText(note, 500) : null,
-  });
+  }, { transaction });
 }
 
 function publicOrderPayload(order) {
-  const json = order.toJSON();
+  const json = serializeOrder(order);
   return {
     id: json.id,
     customer_name: json.customer_name,
     customer_phone: json.customer_phone,
     customer_email: json.customer_email,
+    customer_location: json.customer_location,
+    items: json.items,
     total_amount: json.total_amount,
     status: json.status,
     payment_status: json.payment_status,
@@ -135,9 +144,22 @@ exports.createPublic = async (req, res, next) => {
       return res.status(403).json({ success: false, code: "ORDER_LIMIT_REACHED", message: "Cette boutique a atteint sa limite de commandes mensuelles." });
     }
 
-    const { product_id, customer_name, customer_phone, customer_email, payment_method, field_values } = req.body;
-    if (!isPositiveInteger(product_id)) {
-      return res.status(400).json({ success: false, message: "product_id invalide." });
+    const { customer_name, customer_phone, customer_email, customer_location, payment_method } = req.body;
+    // Panier : "items". L'ancien format (un seul product_id) reste accepte.
+    const requested = Array.isArray(req.body.items)
+      ? req.body.items
+      : [{ product_id: req.body.product_id, quantity: 1, field_values: req.body.field_values }];
+    if (!requested.length || requested.length > MAX_LINES) {
+      return res.status(400).json({ success: false, message: `La commande doit contenir entre 1 et ${MAX_LINES} articles.` });
+    }
+    for (const item of requested) {
+      if (!isPositiveInteger(item?.product_id)) {
+        return res.status(400).json({ success: false, message: "product_id invalide." });
+      }
+      const quantity = item.quantity ?? 1;
+      if (!isPositiveInteger(quantity) || Number(quantity) > MAX_QUANTITY) {
+        return res.status(400).json({ success: false, message: `Quantite invalide (1 a ${MAX_QUANTITY}).` });
+      }
     }
     if (!customer_name || truncateText(customer_name, 150).length < 2) {
       return res.status(400).json({ success: false, message: "Nom client obligatoire." });
@@ -149,22 +171,30 @@ exports.createPublic = async (req, res, next) => {
       return res.status(400).json({ success: false, message: "Email client invalide." });
     }
 
-    const product = await Product.findOne({
-      where: { id: product_id, business_id: business.id, is_active: true },
-    });
-    if (!product) {
-      return res.status(400).json({ success: false, message: "Produit indisponible pour ce commerce." });
-    }
-
-    const fields = await CustomField.findAll({
-      where: { product_id: product.id, business_id: business.id },
+    // Prix et disponibilite relus en base : le total envoye par le navigateur n'est jamais utilise.
+    const productIds = [...new Set(requested.map((item) => Number(item.product_id)))];
+    const products = await Product.findAll({ where: { id: productIds, business_id: business.id, is_active: true } });
+    const productById = new Map(products.map((product) => [product.id, product]));
+    const allFields = await CustomField.findAll({
+      where: { product_id: productIds, business_id: business.id },
       order: [["sort_order", "ASC"]],
     });
-    const values = normalizeFieldValues(field_values);
 
-    for (const field of fields) {
-      const error = validateValueForField(field, values[String(field.id)]);
-      if (error) return res.status(400).json({ success: false, message: error });
+    const lines = [];
+    for (const item of requested) {
+      const product = productById.get(Number(item.product_id));
+      if (!product || product.is_available === false) {
+        return res.status(400).json({ success: false, message: "Produit indisponible pour ce commerce." });
+      }
+      const fields = allFields.filter((field) => field.product_id === product.id);
+      const values = normalizeFieldValues(item.field_values);
+      for (const field of fields) {
+        const error = validateValueForField(field, values[String(field.id)]);
+        if (error) {
+          return res.status(400).json({ success: false, message: requested.length > 1 ? `${product.name} : ${error}` : error });
+        }
+      }
+      lines.push({ product, quantity: Number(item.quantity ?? 1), fields, values });
     }
 
     const safePaymentMethod = payment_method ? truncateText(payment_method, 50) : null;
@@ -173,40 +203,58 @@ exports.createPublic = async (req, res, next) => {
       return res.status(400).json({ success: false, message: "Methode de paiement indisponible pour cette boutique." });
     }
 
-    const order = await Order.create({
-      business_id: business.id,
-      product_id: product.id,
-      customer_name: truncateText(customer_name, 150),
-      customer_phone: truncateText(customer_phone, 30),
-      customer_email: customer_email ? truncateText(customer_email, 180) : null,
-      total_amount: product.price,
-      status: ["wave", "wave_checkout"].includes(safePaymentMethod) ? "AWAITING_PAYMENT" : "PENDING",
-      payment_status: "PENDING",
-      payment_method: safePaymentMethod,
-    });
+    const total = lines.reduce((sum, line) => sum + Number(line.product.price) * line.quantity, 0);
 
-    await recordStatusChange(order, {
-      newStatus: order.status,
-      newPayment: order.payment_status,
-      actor: "customer",
-      note: "Commande creee par le client.",
-    });
+    const order = await sequelize.transaction(async (transaction) => {
+      const created = await Order.create({
+        business_id: business.id,
+        product_id: lines[0].product.id,
+        customer_name: truncateText(customer_name, 150),
+        customer_phone: truncateText(customer_phone, 30),
+        customer_email: customer_email ? truncateText(customer_email, 180) : null,
+        customer_location: truncateText(customer_location, 200) || null,
+        total_amount: total,
+        status: ["wave", "wave_checkout"].includes(safePaymentMethod) ? "AWAITING_PAYMENT" : "PENDING",
+        payment_status: "PENDING",
+        payment_method: safePaymentMethod,
+      }, { transaction });
 
-    for (const field of fields) {
-      const rawValue = values[String(field.id)];
-      if (rawValue !== undefined && rawValue !== null && String(rawValue).trim() !== "") {
-        await OrderFieldValue.create({
-          order_id: order.id,
-          field_id: field.id,
-          value: truncateText(rawValue, 1000),
-        });
+      await recordStatusChange(created, {
+        newStatus: created.status,
+        newPayment: created.payment_status,
+        actor: "customer",
+        note: "Commande creee par le client.",
+        transaction,
+      });
+
+      for (const line of lines) {
+        const item = await OrderItem.create({
+          order_id: created.id,
+          product_id: line.product.id,
+          product_name: line.product.name,
+          unit_price: line.product.price,
+          quantity: line.quantity,
+        }, { transaction });
+
+        for (const field of line.fields) {
+          const rawValue = line.values[String(field.id)];
+          if (rawValue !== undefined && rawValue !== null && String(rawValue).trim() !== "") {
+            await OrderFieldValue.create({
+              order_id: created.id,
+              order_item_id: item.id,
+              field_id: field.id,
+              value: truncateText(rawValue, 1000),
+            }, { transaction });
+          }
+        }
       }
-    }
+      return created;
+    });
 
     const fullOrder = await Order.findByPk(order.id, { include: orderIncludes() });
     res.status(201).json({
       success: true,
-      order: fullOrder,
+      order: serializeOrder(fullOrder),
       payment_settings: business.paymentSettings || null,
     });
   } catch (err) {
@@ -236,7 +284,7 @@ exports.listByBusiness = async (req, res, next) => {
       offset,
       distinct: true,
     });
-    res.json({ data: rows, pagination: { page, limit, total: count, pages: Math.ceil(count / limit) } });
+    res.json({ data: rows.map(serializeOrder), pagination: { page, limit, total: count, pages: Math.ceil(count / limit) } });
   } catch (err) {
     next(err);
   }
@@ -249,7 +297,7 @@ exports.getById = async (req, res, next) => {
     if (!canAccessBusiness(req.user, order.business_id)) {
       return res.status(403).json({ success: false, message: "Acces refuse a cette commande." });
     }
-    res.json(order);
+    res.json(serializeOrder(order));
   } catch (err) {
     next(err);
   }
@@ -292,7 +340,7 @@ exports.updateStatus = async (req, res, next) => {
     });
 
     logActivity(req, { action: "update_order_status", module: "order", business_id: order.business_id, details: { order_id: order.id, status: order.status, payment_status: order.payment_status } });
-    res.json(await Order.findByPk(order.id, { include: orderIncludes() }));
+    res.json(serializeOrder(await Order.findByPk(order.id, { include: orderIncludes() })));
   } catch (err) {
     next(err);
   }

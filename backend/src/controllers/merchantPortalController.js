@@ -4,6 +4,7 @@ const {
   Category,
   Product,
   Order,
+  OrderItem,
   OrderTracking,
   Subscription,
   Plan,
@@ -12,8 +13,21 @@ const {
   PlatformSetting,
 } = require("../models");
 const { getDashboardTrends } = require("../services/statsService");
+const { rankProducts } = require("../utils/orderLines");
 const { truncateText, validateBusinessFields } = require("../utils/validators");
 const { getBusinessPlanInfo, getBusinessSubscription, isBillingEnabled } = require("../services/planService");
+
+// Commandes avec leurs lignes, pour classer les produits (paniers a plusieurs articles compris).
+function findOrdersForRanking(businessId) {
+  return Order.findAll({
+    where: { business_id: businessId },
+    attributes: ["id", "product_id", "total_amount", "payment_status"],
+    include: [
+      { model: Product, as: "product", attributes: ["id", "name"] },
+      { model: OrderItem, as: "items" },
+    ],
+  });
+}
 
 async function canUsePremiumTemplates(businessId) {
   const sub = await getBusinessSubscription(businessId);
@@ -99,7 +113,7 @@ exports.dashboard = async (req, res, next) => {
       pendingPayments,
       untreatedOrders,
       whatsappClicks,
-      topProducts,
+      rankingOrders,
     ] = await Promise.all([
       getCurrentSubscription(businessId),
       Product.count({ where: { business_id: businessId, is_active: true } }),
@@ -109,14 +123,7 @@ exports.dashboard = async (req, res, next) => {
       Order.count({ where: { business_id: businessId, payment_status: { [Op.in]: ["PENDING", "PROCESSING"] } } }),
       Order.count({ where: { business_id: businessId, status: { [Op.in]: ["PENDING", "AWAITING_PAYMENT", "AWAITING_VERIFICATION"] } } }),
       OrderTracking.count({ where: { business_id: businessId } }),
-      Order.findAll({
-        where: { business_id: businessId },
-        attributes: ["product_id", [fn("COUNT", col("Order.id")), "orders_count"]],
-        include: [{ model: Product, as: "product", attributes: ["id", "name"] }],
-        group: ["product_id", "product.id"],
-        order: [[literal("orders_count"), "DESC"]],
-        limit: 5,
-      }),
+      findOrdersForRanking(businessId),
     ]);
 
     const json = business.toJSON();
@@ -136,10 +143,10 @@ exports.dashboard = async (req, res, next) => {
         pending_payments: pendingPayments,
         untreated_orders: untreatedOrders,
         whatsapp_clicks: whatsappClicks,
-        top_products: topProducts.map((item) => ({
-          product_id: item.product_id,
-          name: item.product?.name || "Produit supprime",
-          orders_count: Number(item.get("orders_count")),
+        top_products: rankProducts(rankingOrders, 5).map((item) => ({
+          product_id: item.id,
+          name: item.name,
+          orders_count: item.orders,
         })),
       },
     });
@@ -186,7 +193,7 @@ exports.analytics = async (req, res, next) => {
       productsCount,
       statusBreakdown,
       paymentBreakdown,
-      topProducts,
+      rankingOrders,
     ] = await Promise.all([
       Order.count({ where: { business_id: businessId } }),
       Order.count({ where: { business_id: businessId, created_at: { [Op.gte]: week } } }),
@@ -208,18 +215,7 @@ exports.analytics = async (req, res, next) => {
         group: ["payment_status"],
         order: [[literal("count"), "DESC"]],
       }),
-      Order.findAll({
-        where: { business_id: businessId },
-        attributes: [
-          "product_id",
-          [fn("COUNT", col("Order.id")), "orders_count"],
-          [fn("SUM", col("Order.total_amount")), "revenue"],
-        ],
-        include: [{ model: Product, as: "product", attributes: ["id", "name"] }],
-        group: ["product_id", "product.id"],
-        order: [[literal("orders_count"), "DESC"]],
-        limit: 10,
-      }),
+      findOrdersForRanking(businessId),
     ]);
 
     const sales = Number(totalSales || 0);
@@ -252,11 +248,11 @@ exports.analytics = async (req, res, next) => {
         status: item.payment_status,
         count: Number(item.get("count")),
       })),
-      top_products: topProducts.map((item) => ({
-        product_id: item.product_id,
-        name: item.product?.name || "Produit supprime",
-        orders_count: Number(item.get("orders_count")),
-        revenue: Number(item.get("revenue") || 0),
+      top_products: rankProducts(rankingOrders, 10).map((item) => ({
+        product_id: item.id,
+        name: item.name,
+        orders_count: item.orders,
+        revenue: item.revenue,
       })),
     });
   } catch (err) {

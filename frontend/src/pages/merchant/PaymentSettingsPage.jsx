@@ -8,7 +8,7 @@ import ConfirmModal from "../../components/modals/ConfirmModal";
 import { me } from "../../services/authService";
 import { getPaymentSettings, getWaveStatus, updatePaymentSettings } from "../../services/paymentSettingsService";
 import { listOrdersByBusiness, updateOrderStatus } from "../../services/orderService";
-import { fmt } from "../../utils/formatters";
+import { fmt, orderTitle } from "../../utils/formatters";
 import { buildCustomerWhatsAppLink } from "../../utils/whatsappMessage";
 
 export default function PaymentSettingsPage({ user }) {
@@ -71,7 +71,7 @@ export default function PaymentSettingsPage({ user }) {
       order,
       action: "confirm",
       title: "Confirmer le paiement",
-      message: `Confirmez-vous avoir recu ${fmt(order.total_amount)} FCFA de ${order.customer_name} pour "${order.product?.name}" ?`,
+      message: `Confirmez-vous avoir recu ${fmt(order.total_amount)} FCFA de ${order.customer_name} pour "${orderTitle(order)}" ?`,
       tone: "success",
       confirmLabel: "Oui, paiement recu",
     });
@@ -217,7 +217,7 @@ export default function PaymentSettingsPage({ user }) {
               <li key={order.id} className="flex flex-wrap items-center gap-4 p-4 lg:flex-nowrap">
                 <Avatar name={order.customer_name} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-ink-900">Commande #{order.id} · {order.product?.name}</p>
+                  <p className="truncate font-semibold text-ink-900">Commande #{order.id} · {orderTitle(order)}</p>
                   <p className="truncate text-sm text-ink-500">{order.customer_name} · {order.customer_phone}</p>
                   <p className="text-xs text-ink-400">
                     {order.payment_method === "wave_checkout" ? "Wave Checkout" : order.payment_method === "wave" ? "Wave manuel" : order.payment_method}

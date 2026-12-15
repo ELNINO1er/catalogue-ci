@@ -46,22 +46,14 @@ export function trackWhatsAppClick({ businessId, productId, message }) {
 }
 
 export function buildOrderWhatsAppMessage({ business, order }) {
-  const lines = [
-    `Bonjour, je veux commander : ${order.product?.name || "Produit"} a ${fmt(order.total_amount)} FCFA.`,
-    `Nom : ${order.customer_name}`,
-    `Telephone : ${order.customer_phone}`,
-  ];
-
-  if (order.payment_status) lines.push(`Statut paiement : ${order.payment_status}`);
-
-  const details = order.fieldValues || [];
-  if (details.length) {
-    lines.push("Details :");
-    details.forEach((item) => {
-      lines.push(`- ${item.field?.label || "Champ"} : ${item.value}`);
-    });
+  const lines = ["Bonjour, je veux commander :"];
+  for (const item of order.items || []) {
+    lines.push(`- ${item.quantity} x ${item.name} : ${fmt(item.line_total)} FCFA`);
+    for (const value of item.fieldValues || []) lines.push(`   ${value.field?.label || "Champ"} : ${value.value}`);
   }
-
+  lines.push(`Total : ${fmt(order.total_amount)} FCFA`, `Nom : ${order.customer_name}`, `Telephone : ${order.customer_phone}`);
+  if (order.customer_location) lines.push(`Lieu : ${order.customer_location}`);
+  if (order.payment_status) lines.push(`Statut paiement : ${order.payment_status}`);
   return waLink(business.whatsapp_number, lines.join("\n"));
 }
 
