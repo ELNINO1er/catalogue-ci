@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Edit3, ImageIcon, Package, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
+import { ChevronDown, Edit3, ImageIcon, Images, Package, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
 import Button from "../../components/ui/Button";
 import EmptyState from "../../components/ui/EmptyState";
 import Input, { Textarea } from "../../components/ui/Input";
 import CustomFieldsEditor from "../../components/common/CustomFieldsEditor";
 import FormModal from "../../components/modals/FormModal";
+import BulkAddModal from "../../components/modals/BulkAddModal";
 import ConfirmModal from "../../components/modals/ConfirmModal";
 import {
   CardGrid, FilterTabs, IconButton, ListSkeleton, PageHeader, SearchField, StatusPill, SummaryStrip, Toolbar,
 } from "../../components/ui/PageKit";
 import { me } from "../../services/authService";
 import { createProduct, deleteProduct, listProductsByBusiness, updateProduct, uploadProductImage } from "../../services/productService";
+import { compressImage } from "../../utils/compressImage";
 import { fmt } from "../../utils/formatters";
 import { mediaUrl } from "../../utils/media";
 
@@ -86,6 +88,8 @@ export default function ProductsPage({ user }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [editing, setEditing] = useState(null);
+  // null : ajout par lot ferme ; sinon les valeurs de depart de la fenetre.
+  const [bulkDraft, setBulkDraft] = useState(null);
 
   useEffect(() => {
     me().then(setProfile).catch(() => {});
@@ -138,7 +142,7 @@ export default function ProductsPage({ user }) {
     if (!form.name || form.price === "" || !businessId) return;
     try {
       // Nouvelle image envoyee seulement si le commercant en a choisi une.
-      const uploadedUrl = form.image_file ? await uploadProductImage(businessId, form.image_file) : null;
+      const uploadedUrl = form.image_file ? await uploadProductImage(businessId, await compressImage(form.image_file)) : null;
       const payload = {
         name: form.name,
         price: Number(form.price),
@@ -183,7 +187,12 @@ export default function ProductsPage({ user }) {
       <PageHeader
         title="Produits et services"
         description="Ajoutez vos produits ou services, puis configurez les informations a demander au client."
-        actions={<Button onClick={openCreate}><Plus size={16} /> Nouveau produit</Button>}
+        actions={(
+          <div className="flex flex-wrap gap-2">
+            <Button tone="secondary" onClick={() => setBulkDraft({})}><Images size={16} /> Ajouter plusieurs</Button>
+            <Button onClick={openCreate}><Plus size={16} /> Nouveau produit</Button>
+          </div>
+        )}
       />
 
       <SummaryStrip
@@ -225,7 +234,7 @@ export default function ProductsPage({ user }) {
       )}
 
       {modalOpen ? (
-        <FormModal title={editing ? `Modifier ${editing.name}` : "Nouveau produit / service"} description="Ajoutez une image depuis votre ordinateur. Formats acceptes : JPG, PNG, WEBP ou GIF." onClose={closeModal}>
+        <FormModal title={editing ? `Modifier ${editing.name}` : "Nouveau produit / service"} description={editing ? "Formats acceptes : JPG, PNG, WEBP ou GIF." : "Choisissez une image, ou plusieurs pour creer un article par photo. Formats acceptes : JPG, PNG, WEBP ou GIF."} onClose={closeModal}>
           <form onSubmit={addProduct} className="grid gap-5">
             <div className="grid gap-4 md:grid-cols-2">
               <Input label="Nom" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
@@ -234,9 +243,17 @@ export default function ProductsPage({ user }) {
                 <span className="text-sm font-semibold text-ink-700">Image produit</span>
                 <input
                   type="file"
+                  multiple={!editing}
                   accept="image/png,image/jpeg,image/webp,image/gif"
                   onChange={(event) => {
-                    const file = event.target.files?.[0] || null;
+                    const files = [...(event.target.files || [])];
+                    // Plusieurs photos : on passe a l'ajout par lot en gardant la saisie.
+                    if (files.length > 1) {
+                      setBulkDraft({ files, price: form.price, name: form.name, category: form.category });
+                      closeModal();
+                      return;
+                    }
+                    const file = files[0] || null;
                     setForm({
                       ...form,
                       image_file: file,
@@ -265,6 +282,17 @@ export default function ProductsPage({ user }) {
             </div>
           </form>
         </FormModal>
+      ) : null}
+
+      {bulkDraft ? (
+        <BulkAddModal
+          businessId={businessId}
+          products={products}
+          categories={categories}
+          initial={bulkDraft}
+          onClose={() => setBulkDraft(null)}
+          onCreated={loadProducts}
+        />
       ) : null}
 
       {deleteConfirm ? (
