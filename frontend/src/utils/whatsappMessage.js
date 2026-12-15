@@ -1,9 +1,11 @@
 import { fmt } from "./formatters";
 import { resolveApiBaseUrl } from "../services/api";
 
-// wa.me n'accepte que des chiffres (indicatif pays inclus, sans "+").
+// wa.me n'accepte que des chiffres, indicatif pays inclus, sans "+" ni "00".
+// Un numero ivoirien saisi sans indicatif (10 chiffres : 01, 05, 07, 21, 25, 27) recoit le 225.
 export function waNumber(value) {
-  return String(value || "").replace(/\D/g, "");
+  const digits = String(value || "").replace(/\D/g, "").replace(/^00/, "");
+  return /^[02][157]\d{8}$/.test(digits) ? `225${digits}` : digits;
 }
 
 export function waLink(number, text) {
